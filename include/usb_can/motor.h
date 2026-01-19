@@ -44,6 +44,7 @@ class Motor {
                       uint8_t max_torque = 0);  // 0.01dps
     bool positionControl(int32_t angle, uint16_t max_speed);
     bool positionControl(float degree, uint16_t max_speed);
+    bool positionControlAsync(float degree, uint16_t max_speed);
     bool incrementalPositionControl(int32_t angle_increment,
                                     uint16_t max_speed);
     bool forcePositionControl(int32_t angle, uint16_t max_speed,
@@ -52,6 +53,7 @@ class Motor {
     // 状态读取
     bool readStatus(MotorStatus& status);
     bool readEncoder();
+    inline float readMultiAngle() { return static_cast<float>(multi_angle_); }
 
     // 获取当前状态
     const MotorStatus& getStatus() const { return status_; }
@@ -64,6 +66,8 @@ class Motor {
      * @return true 读取成功，false 读取失败
      */
     bool readMultiTurnPosition(int32_t& position);
+
+    bool requestMultiTurnPosition();
 
     /**
      * @brief 读取多圈编码器原始脉冲数（raw+offset）
@@ -91,6 +95,7 @@ class Motor {
 
     // 读取多圈角度 (0.01°/LSB)
     bool readMultiTurnAngle(double& angle);
+    bool requestMultiTurnAngle();
 
     // 读取单圈角度 (0.01°/LSB, 0~35999 -> 0~359.99°)
     bool readSingleCircleAngle(double& angle);

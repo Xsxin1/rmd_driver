@@ -64,10 +64,10 @@ enum class AccelIndex : uint8_t {
 // 电机状态
 struct MotorStatus {
     int8_t temperature;
-    int16_t torque_current;  // 0.01A
-    int16_t speed;           // 1dps
-    int16_t angle;           // 1degree
-    uint16_t voltage;        // 0.1V
+    int16_t torque_current;  // resolution: 0.01A
+    int16_t speed;           // resolution: 1dps
+    int16_t angle;           // resolution: 1degree
+    uint16_t voltage;        // resolution: 0.1V
     uint16_t error_state;
 
     MotorStatus()

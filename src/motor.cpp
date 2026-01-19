@@ -94,6 +94,25 @@ bool Motor::positionControl(float degree, uint16_t max_speed) {
 }
 
 /**
+ * @brief 位置控制
+ * @param degree 目标角度 (-2147483648, 2147483647)度
+ * @param max_speed 最大速度 1dps/位（0,65535）
+ */
+bool Motor::positionControlAsync(float degree, uint16_t max_speed) {
+    uint8_t data[8] = {0};
+    int32_t angle = static_cast<int32_t>(degree * 100);  // 0.01度/位
+    data[0] = static_cast<uint8_t>(Command::POSITION_CONTROL);
+    data[2] = static_cast<uint8_t>(max_speed);
+    data[3] = static_cast<uint8_t>(max_speed >> 8);
+    data[4] = static_cast<uint8_t>(angle);
+    data[5] = static_cast<uint8_t>(angle >> 8);
+    data[6] = static_cast<uint8_t>(angle >> 16);
+    data[7] = static_cast<uint8_t>(angle >> 24);
+
+    return sendCommand(Command::POSITION_CONTROL, data, 8);
+}
+
+/**
  * @brief 增量位置控制
  * @param angle_increment 增量角度 0.01度/位
  * @param max_speed 最大速度 1dps/位
@@ -362,6 +381,13 @@ bool Motor::readMultiTurnPosition(int32_t& position) {
     return true;
 }
 
+bool Motor::requestMultiTurnPosition() {
+    uint8_t data[8] = {0};
+    data[0] = static_cast<uint8_t>(Command::READ_MULTI_POSITION);  // 0x92
+
+    return sendCommand(Command::READ_MULTI_POSITION, data, 8);
+}
+
 // ============ 读取原始编码器位置 ============
 bool Motor::readRawPosition(int32_t& raw_position) {
     uint8_t data[8] = {0};
@@ -420,6 +446,13 @@ bool Motor::readMultiTurnAngle(double& angle) {
 
     angle = multi_angle_;
     return true;
+}
+
+bool Motor::requestMultiTurnAngle() {
+    uint8_t data[8] = {0};
+    data[0] = static_cast<uint8_t>(Command::READ_MULTI_ANGLE);  // 0x93
+
+    return sendCommand(Command::READ_MULTI_ANGLE, data, 8);
 }
 
 // ============ 读取单圈角度 ============

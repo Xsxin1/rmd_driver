@@ -192,24 +192,31 @@ bool CanBus::readErrorInfo(ErrorInfo& error) {
 }
 
 void CanBus::receiveThread() {
+    // can理论上7000hz
     CanObject frames[50];  // 批量接收缓冲区
 
     std::cout << "Receive thread started" << std::endl;
 
+    bool hasData = false;
     while (is_running_) {
-        // 接收CAN帧，等待100ms
+        // 接收CAN帧，等待1ms，1000hz
         ULONG count = VCI_Receive(device_type_, device_index_, can_channel_,
-                                  frames, 50, 100);
+                                  frames, 50, 1);
 
         if (count > 0) {
-            // 处理接收到的帧
+            hasData = true;
             for (ULONG i = 0; i < count; ++i) {
                 processReceivedFrame(frames[i]);
             }
+        } else {
+            hasData = false;
         }
 
         // 短暂休眠，避免CPU占用过高
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        // if (!hasData) {
+        //     std::this_thread::sleep_for(std::chrono::milliseconds(1));  //
+        //     20hz
+        // }
     }
 
     std::cout << "Receive thread stopped" << std::endl;

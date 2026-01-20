@@ -5,9 +5,12 @@
 #include <iostream>
 
 namespace motor {
+using namespace can;
 
 Motor::Motor(uint8_t motor_id)
-    : motor_id_(motor_id), response_received_(false) {}
+    : motor_id_(motor_id), response_received_(false) {
+    init();
+}
 
 Motor::~Motor() { CanBus::getInstance().unregisterCallback(getReplyID()); }
 
@@ -35,7 +38,7 @@ bool Motor::motorStop() {
     return sendCommand(Command::MOTOR_STOP, data, 8);
 }
 
-bool Motor::torqueControl(int16_t current) {
+bool Motor::torqueControlSync(int16_t current) {
     uint8_t data[8] = {0};
     data[0] = static_cast<uint8_t>(Command::TORQUE_CONTROL);
     data[4] = static_cast<uint8_t>(current);
@@ -44,7 +47,7 @@ bool Motor::torqueControl(int16_t current) {
     return sendCommandAndWait(Command::TORQUE_CONTROL, data, 8);
 }
 
-bool Motor::speedControl(int32_t speed, uint8_t max_torque) {
+bool Motor::speedControlSync(int32_t speed, uint8_t max_torque) {
     uint8_t data[8] = {0};
     data[0] = static_cast<uint8_t>(Command::SPEED_CONTROL);
     data[1] = max_torque;
@@ -61,7 +64,7 @@ bool Motor::speedControl(int32_t speed, uint8_t max_torque) {
  * @param angle 目标角度 0.01度/位
  * @param max_speed 最大速度 1dps/位
  */
-bool Motor::positionControl(int32_t angle, uint16_t max_speed) {
+bool Motor::positionControlSync(int32_t angle, uint16_t max_speed) {
     uint8_t data[8] = {0};
     data[0] = static_cast<uint8_t>(Command::POSITION_CONTROL);
     data[2] = static_cast<uint8_t>(max_speed);
@@ -79,7 +82,7 @@ bool Motor::positionControl(int32_t angle, uint16_t max_speed) {
  * @param degree 目标角度 (-2147483648, 2147483647)度
  * @param max_speed 最大速度 1dps/位（0,65535）
  */
-bool Motor::positionControl(float degree, uint16_t max_speed) {
+bool Motor::positionControlSync(float degree, uint16_t max_speed) {
     uint8_t data[8] = {0};
     int32_t angle = static_cast<int32_t>(degree * 100);  // 0.01度/位
     data[0] = static_cast<uint8_t>(Command::POSITION_CONTROL);
@@ -111,14 +114,26 @@ bool Motor::positionControlAsync(float degree, uint16_t max_speed) {
 
     return sendCommand(Command::POSITION_CONTROL, data, 8);
 }
+bool Motor::positionControlAsync(int32_t angle, uint16_t max_speed) {
+    uint8_t data[8] = {0};
+    data[0] = static_cast<uint8_t>(Command::POSITION_CONTROL);
+    data[2] = static_cast<uint8_t>(max_speed);
+    data[3] = static_cast<uint8_t>(max_speed >> 8);
+    data[4] = static_cast<uint8_t>(angle);
+    data[5] = static_cast<uint8_t>(angle >> 8);
+    data[6] = static_cast<uint8_t>(angle >> 16);
+    data[7] = static_cast<uint8_t>(angle >> 24);
+
+    return sendCommand(Command::POSITION_CONTROL, data, 8);
+}
 
 /**
  * @brief 增量位置控制
  * @param angle_increment 增量角度 0.01度/位
  * @param max_speed 最大速度 1dps/位
  */
-bool Motor::incrementalPositionControl(int32_t angle_increment,
-                                       uint16_t max_speed) {
+bool Motor::incrementalPositionControlSync(int32_t angle_increment,
+                                           uint16_t max_speed) {
     uint8_t data[8] = {0};
     data[0] = static_cast<uint8_t>(Command::POSITION_CONTROL);
     data[2] = static_cast<uint8_t>(max_speed);
@@ -141,6 +156,35 @@ bool Motor::readStatus(MotorStatus& status) {
     return true;
 }
 
+bool Motor::readPID(PIDIndex index) {
+    uint8_t data[8] = {0};
+    data[0] = static_cast<uint8_t>(Command::READ_PID);
+    data[1] = static_cast<uint8_t>(index);
+
+    if (!sendCommandAndWait(Command::READ_PID, data, 8)) {
+        return false;
+    }
+
+    return true;
+}
+
+bool Motor::readPIDs() {
+    for (int i = 0; i < 7; i++) {
+        PIDIndex index = static_cast<PIDIndex>((i == 0)   ? 1
+                                               : (i == 1) ? 2
+                                               : (i == 2) ? 4
+                                               : (i == 3) ? 5
+                                               : (i == 4) ? 7
+                                               : (i == 5) ? 8
+                                                          : 9);
+        if (!readPID(index)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 void Motor::handleResponse(const CanObject& frame) {
     std::lock_guard<std::mutex> lock(response_mutex_);
 
@@ -153,7 +197,10 @@ void Motor::handleResponse(const CanObject& frame) {
             PIDIndex index = static_cast<PIDIndex>(frame.data[1]);
             uint32_t int_value = frame.data[4] | (frame.data[5] << 8) |
                                  (frame.data[6] << 16) | (frame.data[7] << 24);
-            // 存储用于外部读取
+            float value;
+            memcpy(&value, &int_value, sizeof(float));
+            PIDs_[static_cast<int>(index)] = value;
+
             break;
         }
 
@@ -361,9 +408,10 @@ void Motor::handleResponse(const CanObject& frame) {
     }
 
     // 保存原始响应帧，供外部查询
-    last_response_ = frame;
-    response_received_ = true;
-    response_cv_.notify_one();
+    if (last_command_ == cmd) {
+        response_received_.store(true);
+        response_cv_.notify_one();
+    }
 }
 
 // ============ 读取多圈编码器位置 ============
@@ -523,14 +571,15 @@ bool Motor::sendCommand(Command cmd, const uint8_t* data, size_t len) {
 bool Motor::sendCommandAndWait(Command cmd, const uint8_t* data, size_t len,
                                uint32_t timeout_ms) {
     std::unique_lock<std::mutex> lock(response_mutex_);
-    response_received_ = false;
+    response_received_.store(false);
+    last_command_ = cmd;
 
     if (!sendCommand(cmd, data, len)) {
         return false;
     }
 
     return response_cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
-                                 [this] { return response_received_; });
+                                 [this] { return response_received_.load(); });
 }
 
 }  // namespace motor

@@ -6,13 +6,13 @@ ControlNode::ControlNode(const rclcpp::NodeOptions& options)
     : Node("control_node", options) {
     RCLCPP_INFO(this->get_logger(), "Start ControlNode!");
 
-    // 1. 初始化CAN总线
-    auto& can_bus = CanBus::getInstance();
+    // 初始化CAN总线
+    auto& can_bus = can::CanBus::getInstance();
     if (!can_bus.open(VCI_USBCAN1, 0, 0)) {
         RCLCPP_ERROR(this->get_logger(), "Failed to open CAN bus");
     }
 
-    // 2. 配置CAN参数 (1Mbps)
+    // 配置CAN参数 (1Mbps)
     InitConfig config;
     config.acceptanceCode = 0;
     config.acceptanceMask = 0xFFFFFFFF;
@@ -26,7 +26,6 @@ ControlNode::ControlNode(const rclcpp::NodeOptions& options)
     }
 
     motor_yaw_ = std::make_shared<Motor>(5);
-    motor_yaw_->init();
     motor_yaw_->readStatus(status_yaw_);
 
     std::cout << "Motor1 - Temp: " << (int)status_yaw_.temperature
@@ -34,6 +33,11 @@ ControlNode::ControlNode(const rclcpp::NodeOptions& options)
               << " torque_current: " << status_yaw_.torque_current
               << " voltage: " << status_yaw_.voltage
               << " angle: " << status_yaw_.angle << std::endl;
+
+    motor_yaw_->readPIDs();
+    for (int i = 0; i < 10; i++) {
+        std::cout << "PID " << i << ": " << motor_yaw_->getPID(i) << std::endl;
+    }
 
     declareParam();
 
@@ -44,7 +48,7 @@ ControlNode::ControlNode(const rclcpp::NodeOptions& options)
 
     tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
 
-    motor_yaw_->positionControl(0, 500);
+    motor_yaw_->positionControlSync(0, 500);
     std::this_thread::sleep_for(std::chrono::milliseconds(1000));
 
     target_sub_ = this->create_subscription<std_msgs::msg::Float32>(
@@ -70,7 +74,7 @@ ControlNode::ControlNode(const rclcpp::NodeOptions& options)
 }
 
 ControlNode::~ControlNode() {
-    auto& can_bus = CanBus::getInstance();
+    auto& can_bus = can::CanBus::getInstance();
     motor_yaw_->motorOff();
     can_bus.close();
     RCLCPP_INFO(this->get_logger(), "Shut down ControlNode!");
@@ -85,8 +89,9 @@ void ControlNode::controlCallback(const std_msgs::msg::Float32::SharedPtr msg) {
             RCLCPP_ERROR(this->get_logger(), "Target angle out of range");
             return;
         } else {
-            motor_yaw_->positionControl(position, max_speed_);
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            // motor_yaw_->positionControlSync(position, max_speed_);
+            motor_yaw_->positionControlAsync(position, max_speed_);
+            // std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     } else {
         RCLCPP_INFO(this->get_logger(), "Motor is disabled");

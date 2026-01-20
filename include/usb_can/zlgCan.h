@@ -1,5 +1,5 @@
-#ifndef CONTROLCAN_H
-#define CONTROLCAN_H
+#ifndef ZLGCAN_H
+#define ZLGCAN_H
 
 #include <cstring>
 
@@ -221,38 +221,6 @@ struct InitConfig {
     }
 };
 
-// CAN设备类
-class CanDevice {
-   public:
-    virtual ~CanDevice() = default;
-
-    virtual bool open(DWORD deviceIndex) = 0;
-    virtual bool close() = 0;
-    virtual bool init(DWORD canIndex, const InitConfig& config) = 0;
-    virtual bool start(DWORD canIndex) = 0;
-    virtual bool reset(DWORD canIndex) = 0;
-    virtual bool readBoardInfo(BoardInfo& info) = 0;
-    virtual bool readErrorInfo(DWORD canIndex,
-                               ErrorInfo& errorInfo) = 0;
-    virtual bool readCanStatus(DWORD canIndex, CanStatus& status) = 0;
-    virtual UINT getReceiveCount(DWORD canIndex) = 0;
-    virtual bool clearBuffer(DWORD canIndex) = 0;
-    virtual UINT transmit(DWORD canIndex, const CanObject* frames,
-                          UINT count) = 0;
-    virtual UINT receive(DWORD canIndex, CanObject* frames,
-                         UINT count, int waitTime) = 0;
-
-    // 便利方法
-    bool transmitSingle(DWORD canIndex, const CanObject& frame) {
-        return transmit(canIndex, &frame, 1) == 1;
-    }
-
-    bool receiveSingle(DWORD canIndex, CanObject& frame,
-                       int waitTime = -1) {
-        return receive(canIndex, &frame, 1, waitTime) == 1;
-    }
-};
-
 // C接口兼容层（保持与原有C代码兼容）
 #ifdef __cplusplus
 extern "C" {
@@ -272,8 +240,7 @@ typedef ErrorInfo* PVCI_ERR_INFO;
 typedef InitConfig* PVCI_INIT_CONFIG;
 
 // 兼容函数声明
-DWORD VCI_OpenDevice(DWORD DeviceType, DWORD DeviceInd,
-                     DWORD Reserved);
+DWORD VCI_OpenDevice(DWORD DeviceType, DWORD DeviceInd, DWORD Reserved);
 DWORD VCI_CloseDevice(DWORD DeviceType, DWORD DeviceInd);
 DWORD VCI_InitCAN(DWORD DeviceType, DWORD DeviceInd, DWORD CANInd,
                   PVCI_INIT_CONFIG pInitConfig);
@@ -281,16 +248,14 @@ DWORD VCI_ReadBoardInfo(DWORD DeviceType, DWORD DeviceInd,
                         PVCI_BOARD_INFO pInfo);
 DWORD VCI_ReadErrInfo(DWORD DeviceType, DWORD DeviceInd, DWORD CANInd,
                       PVCI_ERR_INFO pErrInfo);
-DWORD VCI_ReadCANStatus(DWORD DeviceType, DWORD DeviceInd,
-                        DWORD CANInd, PVCI_CAN_STATUS pCANStatus);
-DWORD VCI_GetReference(DWORD DeviceType, DWORD DeviceInd,
-                       DWORD CANInd, DWORD RefType, PVOID pData);
-DWORD VCI_SetReference(DWORD DeviceType, DWORD DeviceInd,
-                       DWORD CANInd, DWORD RefType, PVOID pData);
-ULONG VCI_GetReceiveNum(DWORD DeviceType, DWORD DeviceInd,
-                        DWORD CANInd);
-DWORD VCI_ClearBuffer(DWORD DeviceType, DWORD DeviceInd,
-                      DWORD CANInd);
+DWORD VCI_ReadCANStatus(DWORD DeviceType, DWORD DeviceInd, DWORD CANInd,
+                        PVCI_CAN_STATUS pCANStatus);
+DWORD VCI_GetReference(DWORD DeviceType, DWORD DeviceInd, DWORD CANInd,
+                       DWORD RefType, PVOID pData);
+DWORD VCI_SetReference(DWORD DeviceType, DWORD DeviceInd, DWORD CANInd,
+                       DWORD RefType, PVOID pData);
+ULONG VCI_GetReceiveNum(DWORD DeviceType, DWORD DeviceInd, DWORD CANInd);
+DWORD VCI_ClearBuffer(DWORD DeviceType, DWORD DeviceInd, DWORD CANInd);
 DWORD VCI_StartCAN(DWORD DeviceType, DWORD DeviceInd, DWORD CANInd);
 DWORD VCI_ResetCAN(DWORD DeviceType, DWORD DeviceInd, DWORD CANInd);
 ULONG VCI_Transmit(DWORD DeviceType, DWORD DeviceInd, DWORD CANInd,
@@ -302,4 +267,4 @@ ULONG VCI_Receive(DWORD DeviceType, DWORD DeviceInd, DWORD CANInd,
 }
 #endif
 
-#endif  // CONTROLCAN_H
+#endif  // ZLGCAN_H

@@ -1,5 +1,6 @@
 // motor.h
 #pragma once
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 
@@ -11,6 +12,10 @@ namespace motor {
 class Motor {
    public:
     Motor(uint8_t motor_id);
+
+    // 禁止复制
+    Motor(const Motor&) = delete;
+    Motor& operator=(const Motor&) = delete;
     ~Motor();
 
     bool init();
@@ -39,13 +44,14 @@ class Motor {
     // bool setCurrentAsZero();
 
     // 运动控制
-    bool torqueControl(int16_t current);  // 0.01A
-    bool speedControl(int32_t speed,
+    bool torqueControlSync(int16_t current);  // 0.01A
+    bool speedControlSync(int32_t speed,
                       uint8_t max_torque = 0);  // 0.01dps
-    bool positionControl(int32_t angle, uint16_t max_speed);
-    bool positionControl(float degree, uint16_t max_speed);
+    bool positionControlSync(int32_t angle, uint16_t max_speed);
+    bool positionControlSync(float degree, uint16_t max_speed);
+    bool positionControlAsync(int32_t angle, uint16_t max_speed);
     bool positionControlAsync(float degree, uint16_t max_speed);
-    bool incrementalPositionControl(int32_t angle_increment,
+    bool incrementalPositionControlSync(int32_t angle_increment,
                                     uint16_t max_speed);
     bool forcePositionControl(int32_t angle, uint16_t max_speed,
                               uint8_t max_torque);
@@ -53,7 +59,10 @@ class Motor {
     // 状态读取
     bool readStatus(MotorStatus& status);
     bool readEncoder();
-    inline float readMultiAngle() { return static_cast<float>(multi_angle_); }
+    inline float readMultiAngle() {
+        std::lock_guard<std::mutex> lock(response_mutex_);
+        return static_cast<float>(multi_angle_);
+    }
 
     // 获取当前状态
     const MotorStatus& getStatus() const { return status_; }
@@ -122,8 +131,9 @@ class Motor {
 
     std::mutex response_mutex_;
     std::condition_variable response_cv_;
-    bool response_received_;
-    CanObject last_response_;
+    std::atomic<bool> response_received_;
+
+    Command last_command_;
 
     // 编码器数据缓存(32bit:-2147483648~2147483647)
     int32_t multi_position_ = 0;  // raw_pulses+offset

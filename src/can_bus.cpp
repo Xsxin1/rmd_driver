@@ -3,7 +3,7 @@
 
 #include <chrono>
 
-namespace motor {
+namespace can {
 
 CanBus::CanBus()
     : device_type_(VCI_USBCAN1),
@@ -62,9 +62,8 @@ bool CanBus::init(const InitConfig& config) {
         return false;
     }
 
-    InitConfig init_config = config;
-    DWORD result =
-        VCI_InitCAN(device_type_, device_index_, can_channel_, &init_config);
+    DWORD result = VCI_InitCAN(device_type_, device_index_, can_channel_,
+                               const_cast<InitConfig*>(&config));
 
     if (result != STATUS_OK) {
         std::cerr << "Failed to initialize CAN channel" << std::endl;
@@ -78,6 +77,10 @@ bool CanBus::init(const InitConfig& config) {
 bool CanBus::start() {
     if (!is_open_) {
         std::cerr << "Device not opened" << std::endl;
+        return false;
+    }
+    if (is_running_) {
+        std::cerr << "CAN channel already started" << std::endl;
         return false;
     }
 
@@ -197,26 +200,16 @@ void CanBus::receiveThread() {
 
     std::cout << "Receive thread started" << std::endl;
 
-    bool hasData = false;
     while (is_running_) {
         // 接收CAN帧，等待1ms，1000hz
         ULONG count = VCI_Receive(device_type_, device_index_, can_channel_,
                                   frames, 50, 1);
 
         if (count > 0) {
-            hasData = true;
             for (ULONG i = 0; i < count; ++i) {
                 processReceivedFrame(frames[i]);
             }
-        } else {
-            hasData = false;
         }
-
-        // 短暂休眠，避免CPU占用过高
-        // if (!hasData) {
-        //     std::this_thread::sleep_for(std::chrono::milliseconds(1));  //
-        //     20hz
-        // }
     }
 
     std::cout << "Receive thread stopped" << std::endl;
@@ -233,4 +226,4 @@ void CanBus::processReceivedFrame(const CanObject& frame) {
     }
 }
 
-}  // namespace motor
+}  // namespace can

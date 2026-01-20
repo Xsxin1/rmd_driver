@@ -10,9 +10,9 @@
 #include <thread>
 #include <unordered_map>
 
-#include "usb_can/controlcan.h"
+#include "usb_can/zlgCan.h"
 
-namespace motor {
+namespace can {
 
 // CAN消息回调类型
 using CanMessageCallback = std::function<void(const CanObject&)>;
@@ -102,4 +102,4 @@ class CanBus {
     std::unordered_map<UINT, CanMessageCallback> callbacks_;
 };
 
-}  // namespace motor
+}  // namespace can

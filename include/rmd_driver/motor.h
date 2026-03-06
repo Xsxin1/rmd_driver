@@ -4,8 +4,8 @@
 #include <chrono>
 #include <condition_variable>
 
-#include "usb_can/can_bus.h"
-#include "usb_can/motor_types.h"
+#include "rmd_driver/can_bus.h"
+#include "rmd_driver/motor_types.h"
 
 namespace motor {
 
@@ -25,14 +25,16 @@ class Motor {
     bool motorStop();
     bool resetMotor();
 
-    // // 抱闸控制
-    // bool releaseBrake();
-    // bool lockBrake();
+    // PID参数
+    bool readPID(PIDIndex index);
+    bool readPIDs();
+    bool writePIDToRAM(PIDIndex index, float value);
+    bool writePIDToROM(PIDIndex index, float value);
+    inline float getPID(PIDIndex index) {
+        return PIDs_[static_cast<int>(index)];
+    }
 
-    // // PID参数
-    // bool readPID(PIDIndex index, float& value);
-    // bool writePIDToRAM(PIDIndex index, float value);
-    // bool writePIDToROM(PIDIndex index, float value);
+    inline float getPID(int index) { return PIDs_[index]; }
 
     // // 加速度参数
     // bool readAcceleration(AccelIndex index, int32_t& value);
@@ -46,13 +48,13 @@ class Motor {
     // 运动控制
     bool torqueControlSync(int16_t current);  // 0.01A
     bool speedControlSync(int32_t speed,
-                      uint8_t max_torque = 0);  // 0.01dps
+                          uint8_t max_torque = 0);  // 0.01dps
     bool positionControlSync(int32_t angle, uint16_t max_speed);
     bool positionControlSync(float degree, uint16_t max_speed);
     bool positionControlAsync(int32_t angle, uint16_t max_speed);
     bool positionControlAsync(float degree, uint16_t max_speed);
     bool incrementalPositionControlSync(int32_t angle_increment,
-                                    uint16_t max_speed);
+                                        uint16_t max_speed);
     bool forcePositionControl(int32_t angle, uint16_t max_speed,
                               uint8_t max_torque);
 
@@ -116,6 +118,10 @@ class Motor {
 
     // 将当前位置设为编码器零点(写入到ROM)
     bool setCurrentAsEncoderZero();
+    static bool sendCommandToAll(Command cmd, const uint8_t* data, size_t len);
+
+    bool setActiveReplyAngle(bool enable, uint16_t cycle_10ms);
+    bool setActiveReplyState(bool enable, uint16_t cycle_10ms);
 
    private:
     void handleResponse(const CanObject& frame);
@@ -128,7 +134,9 @@ class Motor {
 
     uint8_t motor_id_;
     MotorStatus status_;
-
+    uint8_t run_mode;
+    float PIDs_[9];  // 1:currentKP 2:currentKI 4:speedKP 5:speedKI 7:positionKP
+                     // 8:positionKI 9:positionKD
     std::mutex response_mutex_;
     std::condition_variable response_cv_;
     std::atomic<bool> response_received_;

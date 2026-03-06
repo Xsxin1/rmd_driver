@@ -1,6 +1,12 @@
-#include "usb_can/control_node.h"
+#include "rmd_driver/control_node.h"
 
-namespace usb_can {
+#include "rmd_driver/params.h"
+
+// todo:修改角度回调为2维
+// todo:添加yaml参数
+// todo:添加动态调PID
+
+namespace rmd_driver {
 
 ControlNode::ControlNode(const rclcpp::NodeOptions& options)
     : Node("control_node", options) {
@@ -28,31 +34,79 @@ ControlNode::ControlNode(const rclcpp::NodeOptions& options)
     motor_yaw_ = std::make_shared<Motor>(5);
     motor_yaw_->readStatus(status_yaw_);
 
-    std::cout << "Motor1 - Temp: " << (int)status_yaw_.temperature
+    motor_pitch_ = std::make_shared<Motor>(3);
+    motor_pitch_->readStatus(status_pitch_);
+
+    std::cout << "MotorYaw - Temp: " << (int)status_yaw_.temperature
               << "°C, Speed: " << status_yaw_.speed << "dps"
               << " torque_current: " << status_yaw_.torque_current
               << " voltage: " << status_yaw_.voltage
               << " angle: " << status_yaw_.angle << std::endl;
 
-    motor_yaw_->readPIDs();
-    for (int i = 0; i < 10; i++) {
-        std::cout << "PID " << i << ": " << motor_yaw_->getPID(i) << std::endl;
-    }
+    std::cout << "MotorPitch - Temp: " << (int)status_pitch_.temperature
+              << "°C, Speed: " << status_pitch_.speed << "dps"
+              << " torque_current: " << status_pitch_.torque_current
+              << " voltage: " << status_pitch_.voltage
+              << " angle: " << status_pitch_.angle << std::endl;
 
-    declareParam();
+    declareParams();
+
+    initPIDs();
+
+    motor_yaw_->readPIDs();
+    motor_pitch_->readPIDs();
+    for (int i = 0; i < 10; i++) {
+        std::string pid_name;
+        switch (i) {
+            case 1:
+                pid_name = "Current P";
+                break;
+            case 2:
+                pid_name = "Current I";
+                break;
+            case 4:
+                pid_name = "Speed P";
+                break;
+            case 5:
+                pid_name = "Speed I";
+                break;
+            case 7:
+                pid_name = "Position P";
+                break;
+            case 8:
+                pid_name = "Position I";
+                break;
+            case 9:
+                pid_name = "Position D";
+                break;
+
+            default:
+                break;
+        }
+        if (pid_name.empty()) {
+            continue;
+        }
+        std::cout << "MotorYaw " << pid_name << ": \t" << motor_yaw_->getPID(i)
+                  << " \t";
+        std::cout << "MotorPitch " << pid_name << ": \t"
+                  << motor_pitch_->getPID(i) << std::endl;
+    }
 
     param_sub_ = std::make_shared<rclcpp::ParameterEventHandler>(this);
 
     event_callback_handle_ = param_sub_->add_parameter_event_callback(
-        std::bind(&ControlNode::paramCallback, this, std::placeholders::_1));
+        std::bind(&ControlNode::paramsEventCB, this, std::placeholders::_1));
 
     tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
+
+    // motor_yaw_->setActiveReplyState(true, 1);
+    // motor_pitch_->setActiveReplyState(true, 1);
 
     motor_yaw_->positionControlSync(0, 500);
     std::this_thread::sleep_for(std::chrono::milliseconds(1000));
 
-    target_sub_ = this->create_subscription<std_msgs::msg::Float32>(
-        "/target_angle", 10,
+    target_sub_ = this->create_subscription<auto_aim_interfaces::msg::Control>(
+        "tracker/control", 10,
         std::bind(&ControlNode::controlCallback, this, std::placeholders::_1));
 
     enable_sub_ = this->create_subscription<std_msgs::msg::Bool>(
@@ -62,37 +116,52 @@ ControlNode::ControlNode(const rclcpp::NodeOptions& options)
                 RCLCPP_INFO(this->get_logger(), "Motor enabled");
             } else {
                 motor_yaw_->motorOff();
+                motor_pitch_->motorOff();
                 RCLCPP_INFO(this->get_logger(), "Motor disabled");
             }
         });
 
     angle_pooling_timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(1),
+        std::chrono::milliseconds(3),
         std::bind(&ControlNode::anglePoolingCallback, this));
+
+    motor_infos_pub_ =
+        this->create_publisher<auto_aim_interfaces::msg::MotorInfos>(
+            "tracker/motor_info", 10);
 
     enable_ = true;
 }
 
 ControlNode::~ControlNode() {
     auto& can_bus = can::CanBus::getInstance();
+    // motor_yaw_->setActiveReplyState(false, 1);
+    // motor_pitch_->setActiveReplyState(false, 1);
     motor_yaw_->motorOff();
+    motor_pitch_->motorOff();
     can_bus.close();
     RCLCPP_INFO(this->get_logger(), "Shut down ControlNode!");
 }
 
-void ControlNode::controlCallback(const std_msgs::msg::Float32::SharedPtr msg) {
-    RCLCPP_INFO(this->get_logger(), "Received target angle: %.2f", msg->data);
-    int32_t position =
-        static_cast<int32_t>(msg->data * 100);  // 转换为0.01度单位
+void ControlNode::controlCallback(
+    const auto_aim_interfaces::msg::Control::SharedPtr msg) {
+    RCLCPP_INFO(this->get_logger(), "Received Pitch: %.2f ,Yaw: %.2f",
+                msg->pitch, msg->yaw);
+    int32_t yaw_i32 = static_cast<int32_t>(msg->yaw * 100);  // 转换为0.01度单位
+    int32_t pitch_i32 =
+        static_cast<int32_t>(msg->pitch * 100);  // 转换为0.01度单位
     if (enable_) {
-        if (position > 18000 || position < -18000) {
-            RCLCPP_ERROR(this->get_logger(), "Target angle out of range");
+        if (yaw_i32 > 1000 || yaw_i32 < -1000) {
+            RCLCPP_ERROR(this->get_logger(), "Target yaw angle out of range");
             return;
-        } else {
-            // motor_yaw_->positionControlSync(position, max_speed_);
-            motor_yaw_->positionControlAsync(position, max_speed_);
-            // std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+        if (pitch_i32 > 1000 || pitch_i32 < -1000) {
+            RCLCPP_ERROR(this->get_logger(), "Target pitch angle out of range");
+            return;
+        }
+        motor_yaw_->positionControlAsync(yaw_i32, Params::max_speed);
+        // motor_pitch_->positionControlAsync(pitch_i32, Params::max_speed);
+        motor_pitch_->motorOff();
+        // motor_yaw_->motorOff();
     } else {
         RCLCPP_INFO(this->get_logger(), "Motor is disabled");
     }
@@ -102,47 +171,230 @@ void ControlNode::anglePoolingCallback() {
     std::chrono::steady_clock::time_point start_time =
         std::chrono::steady_clock::now();
 
-    double multi_angle;
-    motor_yaw_->requestMultiTurnAngle();
+    double yaw_angle, pitch_angle;
+    // motor_yaw_->requestMultiTurnAngle();
+    // motor_pitch_->requestMultiTurnAngle();
+    uint8_t data[8] = {0};
+    data[0] = static_cast<uint8_t>(Command::READ_MULTI_ANGLE);  // 0x93
+    motor_yaw_->sendCommandToAll(Command::READ_MULTI_ANGLE, data, 8);
+    motor_yaw_->sendCommandToAll(Command::READ_STATUS_2, data, 8);
 
-    multi_angle = motor_yaw_->readMultiAngle();
+    yaw_angle = motor_yaw_->readMultiAngle();
+    pitch_angle = motor_pitch_->readMultiAngle();
+
     geometry_msgs::msg::TransformStamped t;
     // timestamp_offset_ = this->get_parameter("timestamp_offset").as_double();
     // t.header.stamp =
     //     this->now() - rclcpp::Duration::from_seconds(timestamp_offset_);
     t.header.stamp = this->now();
-    t.header.frame_id = "odom";
+    t.header.frame_id = "tripod_link";
     t.child_frame_id = "gimbal_link";
     tf2::Quaternion q;
-    q.setRPY(0, 0, multi_angle * M_PI / 180.0);
+    q.setRPY(0, pitch_angle * M_PI / 180.0, yaw_angle * M_PI / 180.0);
     t.transform.rotation = tf2::toMsg(q);
     tf_broadcaster_->sendTransform(t);
+
+    auto yaw_status = motor_yaw_->getStatus();
+    auto pitch_status = motor_pitch_->getStatus();
+
+    auto motor_infos_msg = auto_aim_interfaces::msg::MotorInfos();
+    auto motor_info_msg = auto_aim_interfaces::msg::MotorInfo();
+    motor_info_msg.name = "yaw";
+    motor_info_msg.current = yaw_status.torque_current * 0.01;
+    motor_info_msg.angle = yaw_angle;
+    motor_info_msg.speed = yaw_status.speed;
+    motor_infos_msg.motors.push_back(motor_info_msg);
+
+    motor_info_msg.name = "pitch";
+    motor_info_msg.current = pitch_status.torque_current * 0.01;
+    motor_info_msg.angle = pitch_angle;
+    motor_info_msg.speed = pitch_status.speed;
+    motor_infos_msg.motors.push_back(motor_info_msg);
+
+    motor_infos_pub_->publish(motor_infos_msg);
 
     std::chrono::steady_clock::time_point end_time =
         std::chrono::steady_clock::now();
     std::chrono::duration<double, std::milli> elapsed = end_time - start_time;
-    RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
-                         "Angle: %.2f, Callback Time: %.3f ms", multi_angle,
-                         elapsed.count());
+    RCLCPP_INFO_THROTTLE(
+        this->get_logger(), *this->get_clock(), 1000,
+        "Yaw Angle: %.2f, Pitch Angle: %.2f, Callback Time: %.3f ms", yaw_angle,
+        pitch_angle, elapsed.count());
 }
 
-void ControlNode::paramCallback(
+void ControlNode::paramsEventCB(
     const rcl_interfaces::msg::ParameterEvent& event) {
     for (const auto& changed_param : event.changed_parameters) {
-        if (changed_param.name == "max_speed") {
-            max_speed_ = changed_param.value.integer_value;
-            RCLCPP_INFO(this->get_logger(), "max_speed changed to %d",
-                        max_speed_);
+        if (changed_param.name == "controller.yaw_position_p")
+            motor_yaw_->writePIDToRAM(PIDIndex::POSITION_KP,
+                                      changed_param.value.double_value);
+        if (changed_param.name == "controller.yaw_position_i")
+            motor_yaw_->writePIDToRAM(PIDIndex::POSITION_KI,
+                                      changed_param.value.double_value);
+        if (changed_param.name == "controller.yaw_position_d")
+            motor_yaw_->writePIDToRAM(PIDIndex::POSITION_KD,
+                                      changed_param.value.double_value);
+        if (changed_param.name == "controller.pitch_position_p")
+            motor_pitch_->writePIDToRAM(PIDIndex::POSITION_KP,
+                                        changed_param.value.double_value);
+        if (changed_param.name == "controller.pitch_position_i")
+            motor_pitch_->writePIDToRAM(PIDIndex::POSITION_KI,
+                                        changed_param.value.double_value);
+        if (changed_param.name == "controller.pitch_position_d")
+            motor_pitch_->writePIDToRAM(PIDIndex::POSITION_KD,
+                                        changed_param.value.double_value);
+        if (changed_param.name == "controller.yaw_current_p")
+            motor_yaw_->writePIDToRAM(PIDIndex::CURRENT_KP,
+                                      changed_param.value.double_value);
+        if (changed_param.name == "controller.yaw_current_i")
+            motor_yaw_->writePIDToRAM(PIDIndex::CURRENT_KI,
+                                      changed_param.value.double_value);
+        if (changed_param.name == "controller.pitch_current_p")
+            motor_pitch_->writePIDToRAM(PIDIndex::CURRENT_KP,
+                                        changed_param.value.double_value);
+        if (changed_param.name == "controller.pitch_current_i")
+            motor_pitch_->writePIDToRAM(PIDIndex::CURRENT_KI,
+                                        changed_param.value.double_value);
+        if (changed_param.name == "controller.yaw_speed_p")
+            motor_yaw_->writePIDToRAM(PIDIndex::SPEED_KP,
+                                      changed_param.value.double_value);
+        if (changed_param.name == "controller.yaw_speed_i")
+            motor_yaw_->writePIDToRAM(PIDIndex::SPEED_KI,
+                                      changed_param.value.double_value);
+        if (changed_param.name == "controller.pitch_speed_p")
+            motor_pitch_->writePIDToRAM(PIDIndex::SPEED_KP,
+                                        changed_param.value.double_value);
+        if (changed_param.name == "controller.pitch_speed_i")
+            motor_pitch_->writePIDToRAM(PIDIndex::SPEED_KI,
+                                        changed_param.value.double_value);
+
+        auto int_it =
+            std::find_if(Params::int_params.begin(), Params::int_params.end(),
+                         [&changed_param](const auto& param) {
+                             return param.name == changed_param.name;
+                         });
+        if (int_it != Params::int_params.end()) {
+            int_it->storage_ref = changed_param.value.integer_value;
+        }
+        auto double_it = std::find_if(
+            Params::double_params.begin(), Params::double_params.end(),
+            [&changed_param](const auto& param) {
+                return param.name == changed_param.name;
+            });
+        if (double_it != Params::double_params.end()) {
+            double_it->storage_ref = changed_param.value.double_value;
+            RCLCPP_INFO(this->get_logger(), "Parameter %s changed to %f",
+                        changed_param.name.c_str(),
+                        changed_param.value.double_value);
+        }
+        auto bool_it =
+            std::find_if(Params::bool_params.begin(), Params::bool_params.end(),
+                         [&changed_param](const auto& param) {
+                             return param.name == changed_param.name;
+                         });
+        if (bool_it != Params::bool_params.end()) {
+            bool_it->storage_ref = changed_param.value.bool_value;
+        }
+        auto string_it = std::find_if(
+            Params::string_params.begin(), Params::string_params.end(),
+            [&changed_param](const auto& param) {
+                return param.name == changed_param.name;
+            });
+        if (string_it != Params::string_params.end()) {
+            string_it->storage_ref = changed_param.value.string_value;
         }
     }
 }
 
-void ControlNode::declareParam() {
-    this->declare_parameter<int>("max_speed", 50);
-    max_speed_ = this->get_parameter("max_speed").as_int();
+void ControlNode::declareParams() {
+    for (auto& param : Params::int_params) {
+        this->declare_parameter(param.name, param.default_value);
+        param.storage_ref = this->get_parameter(param.name).get_value<int>();
+    }
+    for (auto& param : Params::double_params) {
+        this->declare_parameter(param.name, param.default_value);
+        param.storage_ref = this->get_parameter(param.name).get_value<double>();
+        if (param.name == "yaw_position_p")
+            motor_yaw_->writePIDToRAM(PIDIndex::POSITION_KP, param.storage_ref);
+        if (param.name == "yaw_position_i")
+            motor_yaw_->writePIDToRAM(PIDIndex::POSITION_KI, param.storage_ref);
+        if (param.name == "yaw_position_d")
+            motor_yaw_->writePIDToRAM(PIDIndex::POSITION_KD, param.storage_ref);
+        if (param.name == "pitch_position_p")
+            motor_pitch_->writePIDToRAM(PIDIndex::POSITION_KP,
+                                        param.storage_ref);
+        if (param.name == "pitch_position_i")
+            motor_pitch_->writePIDToRAM(PIDIndex::POSITION_KI,
+                                        param.storage_ref);
+        if (param.name == "pitch_position_d")
+            motor_pitch_->writePIDToRAM(PIDIndex::POSITION_KD,
+                                        param.storage_ref);
+        if (param.name == "yaw_current_p")
+            motor_yaw_->writePIDToRAM(PIDIndex::CURRENT_KP, param.storage_ref);
+        if (param.name == "yaw_current_i")
+            motor_yaw_->writePIDToRAM(PIDIndex::CURRENT_KI, param.storage_ref);
+        if (param.name == "pitch_current_p")
+            motor_pitch_->writePIDToRAM(PIDIndex::CURRENT_KP,
+                                        param.storage_ref);
+        if (param.name == "pitch_current_i")
+            motor_pitch_->writePIDToRAM(PIDIndex::CURRENT_KI,
+                                        param.storage_ref);
+        if (param.name == "yaw_speed_p")
+            motor_yaw_->writePIDToRAM(PIDIndex::SPEED_KP, param.storage_ref);
+        if (param.name == "yaw_speed_i")
+            motor_yaw_->writePIDToRAM(PIDIndex::SPEED_KI, param.storage_ref);
+        if (param.name == "pitch_speed_p")
+            motor_pitch_->writePIDToRAM(PIDIndex::SPEED_KP, param.storage_ref);
+        if (param.name == "pitch_speed_i")
+            motor_pitch_->writePIDToRAM(PIDIndex::SPEED_KI, param.storage_ref);
+    }
+    for (auto& param : Params::bool_params) {
+        this->declare_parameter(param.name, param.default_value);
+        param.storage_ref = this->get_parameter(param.name).get_value<bool>();
+    }
+    for (auto& param : Params::string_params) {
+        this->declare_parameter(param.name, param.default_value);
+        param.storage_ref =
+            this->get_parameter(param.name).get_value<std::string>();
+    }
+    for (auto& param : Params::int_vec_params) {
+        this->declare_parameter(param.name, param.default_value);
+    }
+    for (auto& param : Params::double_vec_params) {
+        this->declare_parameter(param.name, param.default_value);
+    }
+    for (auto& param : Params::string_vec_params) {
+        this->declare_parameter(param.name, param.default_value);
+    }
+    for (auto& param : Params::bool_vec_params) {
+        this->declare_parameter(param.name, param.default_value);
+    }
 }
-}  // namespace usb_can
+
+void ControlNode::initPIDs() {
+    using namespace motor;
+
+    motor_yaw_->writePIDToRAM(PIDIndex::CURRENT_KP, Params::yaw_current_p);
+    motor_yaw_->writePIDToRAM(PIDIndex::CURRENT_KI, Params::yaw_current_i);
+    motor_yaw_->writePIDToRAM(PIDIndex::SPEED_KP, Params::yaw_speed_p);
+    motor_yaw_->writePIDToRAM(PIDIndex::SPEED_KI, Params::yaw_speed_i);
+    motor_yaw_->writePIDToRAM(PIDIndex::POSITION_KP, Params::yaw_position_p);
+    motor_yaw_->writePIDToRAM(PIDIndex::POSITION_KI, Params::yaw_position_i);
+    motor_yaw_->writePIDToRAM(PIDIndex::POSITION_KD, Params::yaw_position_d);
+
+    motor_pitch_->writePIDToRAM(PIDIndex::CURRENT_KP, Params::pitch_current_p);
+    motor_pitch_->writePIDToRAM(PIDIndex::CURRENT_KI, Params::pitch_current_i);
+    motor_pitch_->writePIDToRAM(PIDIndex::SPEED_KP, Params::pitch_speed_p);
+    motor_pitch_->writePIDToRAM(PIDIndex::SPEED_KI, Params::pitch_speed_i);
+    motor_pitch_->writePIDToRAM(PIDIndex::POSITION_KP,
+                                Params::pitch_position_p);
+    motor_pitch_->writePIDToRAM(PIDIndex::POSITION_KI,
+                                Params::pitch_position_i);
+    motor_pitch_->writePIDToRAM(PIDIndex::POSITION_KD,
+                                Params::pitch_position_d);
+}
+}  // namespace rmd_driver
 
 #include "rclcpp_components/register_node_macro.hpp"
 
-RCLCPP_COMPONENTS_REGISTER_NODE(usb_can::ControlNode)
+RCLCPP_COMPONENTS_REGISTER_NODE(rmd_driver::ControlNode)

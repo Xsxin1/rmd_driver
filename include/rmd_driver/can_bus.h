@@ -10,7 +10,7 @@
 #include <thread>
 #include <unordered_map>
 
-#include "usb_can/zlgCan.h"
+#include "rmd_driver/zlgCan.h"
 
 namespace can {
 
@@ -74,6 +74,9 @@ class CanBus {
     // 读取错误信息
     bool readErrorInfo(ErrorInfo& error);
 
+    // 回调映射表 (CAN ID -> 回调函数)
+    std::unordered_map<UINT, CanMessageCallback> callbacks_;
+
    private:
     CanBus();
     ~CanBus();
@@ -97,9 +100,6 @@ class CanBus {
     std::thread receive_thread_;
     std::mutex send_mutex_;
     std::mutex callback_mutex_;
-
-    // 回调映射表 (CAN ID -> 回调函数)
-    std::unordered_map<UINT, CanMessageCallback> callbacks_;
 };
 
 }  // namespace can

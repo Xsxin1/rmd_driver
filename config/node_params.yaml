@@ -1,0 +1,6 @@
+/control_node:
+  ros__parameters:
+    max_speed: 1000
+
+
+

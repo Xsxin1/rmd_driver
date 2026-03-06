@@ -12,10 +12,13 @@
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include <thread>
 
-#include "usb_can/can_bus.h"
-#include "usb_can/motor.h"
+#include "auto_aim_interfaces/msg/control.hpp"
+#include "auto_aim_interfaces/msg/motor_info.hpp"
+#include "auto_aim_interfaces/msg/motor_infos.hpp"
+#include "rmd_driver/can_bus.h"
+#include "rmd_driver/motor.h"
 
-namespace usb_can {
+namespace rmd_driver {
 
 using namespace motor;
 
@@ -25,24 +28,34 @@ class ControlNode : public rclcpp::Node {
     ~ControlNode();
 
    private:
-    void controlCallback(const std_msgs::msg::Float32::SharedPtr msg);
+    void controlCallback(
+        const auto_aim_interfaces::msg::Control::SharedPtr msg);
     void anglePoolingCallback();
 
     std::shared_ptr<Motor> motor_yaw_;
     MotorStatus status_yaw_;
 
+    std::shared_ptr<Motor> motor_pitch_;
+    MotorStatus status_pitch_;
+
     bool enable_;
-    int max_speed_;
 
     rclcpp::TimerBase::SharedPtr angle_pooling_timer_;
     std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
-    rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr target_sub_;
+
+    rclcpp::Subscription<auto_aim_interfaces::msg::Control>::SharedPtr
+        target_sub_;
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr enable_sub_;
 
+    rclcpp::Publisher<auto_aim_interfaces::msg::MotorInfos>::SharedPtr
+        motor_infos_pub_;
+
+    // 参数
     std::shared_ptr<rclcpp::ParameterEventHandler> param_sub_;
     rclcpp::ParameterEventCallbackHandle::SharedPtr event_callback_handle_;
-    void declareParam();
-    void paramCallback(const rcl_interfaces::msg::ParameterEvent& event);
+    void declareParams();
+    void paramsEventCB(const rcl_interfaces::msg::ParameterEvent& event);
+    void initPIDs();
 };
 
-}  // namespace usb_can
+}  // namespace rmd_driver

@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>usb_can</name>
+  <name>rmd_driver</name>
   <version>0.0.0</version>
   <description>TODO: Package description</description>
   <maintainer email="xsxin123@163.com">xsxin</maintainer>
@@ -13,6 +13,7 @@
   <depend>geometry_msgs</depend>
   <depend>tf2_ros</depend>
   <depend>tf2_geometry_msgs</depend>
+  <depend>auto_aim_interfaces</depend>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

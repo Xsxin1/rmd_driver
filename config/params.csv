@@ -1,0 +1,17 @@
+namespace,type,name,default_value
+controller,int,max_speed,5
+
+controller,double,yaw_position_p,0.1,
+controller,double,yaw_position_i,0.0,
+controller,double,yaw_position_d,0.001,
+controller,double,pitch_position_p,0.1,
+controller,double,pitch_position_i,0.0,
+controller,double,pitch_position_d,0.001,
+controller,double,yaw_speed_p,0.01,
+controller,double,yaw_speed_i,0.0001,
+controller,double,pitch_speed_p,0.01,
+controller,double,pitch_speed_i,0.0001,
+controller,double,yaw_current_p,0.8,
+controller,double,yaw_current_i,0.05,
+controller,double,pitch_current_p,0.8,
+controller,double,pitch_current_i,0.05

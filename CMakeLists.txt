@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.8)
-project(usb_can)
+cmake_minimum_required(VERSION 3.20)
+project(rmd_driver)
 
 ## Use C++14
 set(CMAKE_CXX_STANDARD 14)
@@ -11,6 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 ## Export compile commands for clangd
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# set(PARAM_GEN_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/script/generate_param.py)
 
 #######################
 ## Find dependencies ##
@@ -32,9 +33,16 @@ target_link_libraries(${PROJECT_NAME}
     ${USBCAN_LIB}
   )
 
+# add_custom_target(Param 
+#                   COMMAND  echo "Param task start"
+#                   COMMAND  python ${PARAM_GEN_SCRIPT}
+#                   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+#                  )
+# add_dependencies(${PROJECT_NAME} Param)
+
 
 rclcpp_components_register_node(${PROJECT_NAME}
-  PLUGIN usb_can::ControlNode
+  PLUGIN rmd_driver::ControlNode
   EXECUTABLE control_node
 )
 
@@ -45,5 +53,7 @@ rclcpp_components_register_node(${PROJECT_NAME}
 ament_auto_package(
   INSTALL_TO_SHARE
   launch
+  config
+  script
 )
 

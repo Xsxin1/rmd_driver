@@ -1,5 +1,5 @@
 // motor.cpp
-#include "usb_can/motor.h"
+#include "rmd_driver/motor.h"
 
 #include <cstring>
 #include <iostream>
@@ -135,7 +135,7 @@ bool Motor::positionControlAsync(int32_t angle, uint16_t max_speed) {
 bool Motor::incrementalPositionControlSync(int32_t angle_increment,
                                            uint16_t max_speed) {
     uint8_t data[8] = {0};
-    data[0] = static_cast<uint8_t>(Command::POSITION_CONTROL);
+    data[0] = static_cast<uint8_t>(Command::INCREMENTAL_POSITION);
     data[2] = static_cast<uint8_t>(max_speed);
     data[3] = static_cast<uint8_t>(max_speed >> 8);
     data[4] = static_cast<uint8_t>(angle_increment);
@@ -169,19 +169,11 @@ bool Motor::readPID(PIDIndex index) {
 }
 
 bool Motor::readPIDs() {
-    for (int i = 0; i < 7; i++) {
-        PIDIndex index = static_cast<PIDIndex>((i == 0)   ? 1
-                                               : (i == 1) ? 2
-                                               : (i == 2) ? 4
-                                               : (i == 3) ? 5
-                                               : (i == 4) ? 7
-                                               : (i == 5) ? 8
-                                                          : 9);
-        if (!readPID(index)) {
+    for (auto pid : allPIDIndices) {
+        if (!readPID(pid)) {
             return false;
         }
     }
-
     return true;
 }
 
@@ -354,7 +346,7 @@ void Motor::handleResponse(const CanObject& frame) {
         case Command::SYSTEM_MODE: {
             // DATA[7]: uint8_t 运行模式 (0x01=电流环, 0x02=速度环,
             // 0x03=位置环)
-            uint8_t run_mode = frame.data[7];
+            run_mode = frame.data[7];
             break;
         }
 
@@ -381,14 +373,24 @@ void Motor::handleResponse(const CanObject& frame) {
         }
 
         // ============ 写入命令确认 ============
-        case Command::WRITE_PID_RAM:
+        case Command::WRITE_PID_RAM: {
+            int32_t angle_raw = static_cast<int32_t>(
+                frame.data[4] | (frame.data[5] << 8) | (frame.data[6] << 16) |
+                (frame.data[7] << 24));
+            float pid_value;
+            memcpy(&pid_value, &angle_raw, sizeof(float));
+            std::cout << magic_enum::enum_name(
+                             static_cast<PIDIndex>(frame.data[1]))
+                      << " updated to " << pid_value << " in RAM" << std::endl;
+            break;
+        }
         case Command::WRITE_PID_ROM:
         case Command::WRITE_ACCELERATION:
         case Command::WRITE_ZERO_POINT:
         case Command::SET_CURRENT_AS_ZERO:
         case Command::SET_TIMEOUT:
         case Command::FUNCTION_CONTROL:
-            // 这些命令回复与发送相同，表示确认
+
             break;
 
         // ============ 电机控制确认 ============
@@ -412,6 +414,50 @@ void Motor::handleResponse(const CanObject& frame) {
         response_received_.store(true);
         response_cv_.notify_one();
     }
+}
+
+bool Motor::writePIDToRAM(PIDIndex index, float value) {
+    uint8_t data[8] = {0};
+    data[0] = static_cast<uint8_t>(Command::WRITE_PID_RAM);  // 0x31
+    data[1] = static_cast<uint8_t>(index);
+    uint32_t int_value;
+    memcpy(&int_value, &value, sizeof(float));
+    data[4] = static_cast<uint8_t>(int_value);
+    data[5] = static_cast<uint8_t>(int_value >> 8);
+    data[6] = static_cast<uint8_t>(int_value >> 16);
+    data[7] = static_cast<uint8_t>(int_value >> 24);
+
+    if (!sendCommandAndWait(Command::WRITE_PID_RAM, data, 8, 500)) {
+        std::cerr << "Motor " << (int)motor_id_ << ": writePIDToRAM TIMEOUT"
+                  << std::endl;
+        return false;
+    }
+
+    PIDs_[static_cast<int>(index)] = value;  // 更新本地缓存
+    std::cout << "Motor " << (int)motor_id_ << ": PID " << (int)index
+              << " written to RAM: " << value << std::endl;
+    return true;
+}
+
+bool Motor::writePIDToROM(PIDIndex index, float value) {
+    uint8_t data[8] = {0};
+    data[0] = static_cast<uint8_t>(Command::WRITE_PID_ROM);  // 0x32
+    data[1] = static_cast<uint8_t>(index);
+    uint32_t int_value;
+    memcpy(&int_value, &value, sizeof(float));
+    data[4] = static_cast<uint8_t>(int_value);
+    data[5] = static_cast<uint8_t>(int_value >> 8);
+    data[6] = static_cast<uint8_t>(int_value >> 16);
+    data[7] = static_cast<uint8_t>(int_value >> 24);
+    if (!sendCommandAndWait(Command::WRITE_PID_ROM, data, 8)) {
+        std::cerr << "Motor " << (int)motor_id_ << ": writePIDToROM TIMEOUT"
+                  << std::endl;
+        return false;
+    }
+    PIDs_[static_cast<int>(index)] = value;  // 更新本地缓存
+    std::cout << "Motor " << (int)motor_id_ << ": PID " << (int)index
+              << " written to ROM: " << value << std::endl;
+    return true;
 }
 
 // ============ 读取多圈编码器位置 ============
@@ -554,12 +600,30 @@ bool Motor::setCurrentAsEncoderZero() {
     return true;
 }
 
-// ============ 发送命令 ============
+bool Motor::setActiveReplyAngle(bool enable, uint16_t cycle_10ms = 1) {
+    uint8_t data[8] = {0};
+    data[0] = static_cast<uint8_t>(Command::ACTIVE_REPLY);  // 0xB6
+    data[1] = 0x92;
+    data[2] = uint8_t(enable ? 1 : 0);
+    data[3] = static_cast<uint8_t>(cycle_10ms);
+    data[4] = static_cast<uint8_t>(cycle_10ms >> 8);
+    return sendCommand(Command::ACTIVE_REPLY, data, 8);
+}
 
+bool Motor::setActiveReplyState(bool enable, uint16_t cycle_10ms = 1) {
+    uint8_t data[8] = {0};
+    data[0] = static_cast<uint8_t>(Command::ACTIVE_REPLY);  // 0xB6
+    data[1] = 0x9C;
+    data[2] = uint8_t(enable ? 1 : 0);
+    data[3] = static_cast<uint8_t>(cycle_10ms);
+    data[4] = static_cast<uint8_t>(cycle_10ms >> 8);
+    return sendCommand(Command::ACTIVE_REPLY, data, 8);
+}
+
+// ============ 发送命令 ============
 bool Motor::sendCommand(Command cmd, const uint8_t* data, size_t len) {
     CanObject frame;
     frame.id = getSendID();
-    frame.externFlag = false;
     frame.remoteFlag = false;
     frame.dataLen = 8;
     frame.data[0] = static_cast<uint8_t>(cmd);
@@ -580,6 +644,32 @@ bool Motor::sendCommandAndWait(Command cmd, const uint8_t* data, size_t len,
 
     return response_cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
                                  [this] { return response_received_.load(); });
+}
+
+// todo:创建消息队列，批量发送命令以提高效率
+bool Motor::sendCommandToAll(Command cmd, const uint8_t* data, size_t len) {
+    std::vector<CanObject> frames;
+    frames.reserve(CanBus::getInstance().callbacks_.size());
+
+    for (const auto& pair : CanBus::getInstance().callbacks_) {
+        uint32_t id = pair.first - 0x100;
+        CanObject frame;
+        frame.id = id;
+        frame.externFlag = false;
+        frame.remoteFlag = false;
+        frame.dataLen = 8;
+        frame.data[0] = static_cast<uint8_t>(cmd);
+        std::memcpy(frame.data + 1, data + 1, 7);
+
+        frames.push_back(frame);
+    }
+
+    if (frames.empty()) {
+        return true;
+    }
+
+    UINT sent = CanBus::getInstance().sendBatch(frames.data(), frames.size());
+    return sent == frames.size();
 }
 
 }  // namespace motor

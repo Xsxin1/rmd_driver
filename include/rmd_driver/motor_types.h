@@ -2,6 +2,8 @@
 #pragma once
 #include <cstdint>
 
+#include "magic_enum.hpp"
+
 namespace motor {
 
 // 电机命令码
@@ -39,6 +41,7 @@ enum class Command : uint8_t {
     SET_TIMEOUT = 0xB3,
     SET_BAUDRATE = 0xB4,
     READ_MODEL = 0xB5,
+    ACTIVE_REPLY = 0xB6,
     FUNCTION_CONTROL = 0x20
 };
 
@@ -52,6 +55,11 @@ enum class PIDIndex : uint8_t {
     POSITION_KI = 0x08,
     POSITION_KD = 0x09
 };
+
+constexpr PIDIndex allPIDIndices[] = {
+    PIDIndex::CURRENT_KP, PIDIndex::CURRENT_KI,  PIDIndex::SPEED_KP,
+    PIDIndex::SPEED_KI,   PIDIndex::POSITION_KP, PIDIndex::POSITION_KI,
+    PIDIndex::POSITION_KD};
 
 // 加速度索引
 enum class AccelIndex : uint8_t {

@@ -1,5 +1,5 @@
 // can_bus.cpp
-#include "usb_can/can_bus.h"
+#include "rmd_driver/can_bus.h"
 
 #include <chrono>
 
@@ -111,6 +111,7 @@ bool CanBus::stop() {
     return result == STATUS_OK;
 }
 
+// 执行一次1ms
 bool CanBus::send(const CanObject& frame) {
     if (!is_open_ || !is_running_) {
         std::cerr << "CAN bus not ready" << std::endl;
@@ -194,6 +195,7 @@ bool CanBus::readErrorInfo(ErrorInfo& error) {
     return result == STATUS_OK;
 }
 
+// ?? 接受的延时与缓冲机制不懂
 void CanBus::receiveThread() {
     // can理论上7000hz
     CanObject frames[50];  // 批量接收缓冲区
@@ -204,6 +206,7 @@ void CanBus::receiveThread() {
         // 接收CAN帧，等待1ms，1000hz
         ULONG count = VCI_Receive(device_type_, device_index_, can_channel_,
                                   frames, 50, 1);
+        // std::cout << "Received " << count << " frames" << std::endl;
 
         if (count > 0) {
             for (ULONG i = 0; i < count; ++i) {
@@ -216,13 +219,17 @@ void CanBus::receiveThread() {
 }
 
 void CanBus::processReceivedFrame(const CanObject& frame) {
-    std::lock_guard<std::mutex> lock(callback_mutex_);
+    CanMessageCallback callback;
+    {
+        std::lock_guard<std::mutex> lock(callback_mutex_);
 
-    // 查找对应的回调函数
-    auto it = callbacks_.find(frame.id);
-    if (it != callbacks_.end()) {
-        // 调用回调函数
-        it->second(frame);
+        auto it = callbacks_.find(frame.id);
+        if (it != callbacks_.end()) {
+            callback = it->second;
+        }
+    }
+    if (callback) {
+        callback(frame);  // 无锁调用
     }
 }
 

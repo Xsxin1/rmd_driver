@@ -15,3 +15,5 @@ controller,double,yaw_current_p,0.8,
 controller,double,yaw_current_i,0.05,
 controller,double,pitch_current_p,0.8,
 controller,double,pitch_current_i,0.05
+
+controller,int,max_angle,30

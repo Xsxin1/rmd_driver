@@ -1,4 +1,4 @@
-// 生成时间: 2026-03-05 22:26:10
+// 生成时间: 2026-03-07 20:31:32
 // params.h
 #ifndef PARAMS_H
 #define PARAMS_H
@@ -41,6 +41,7 @@ extern double yaw_current_p;
 extern double yaw_current_i;
 extern double pitch_current_p;
 extern double pitch_current_i;
+extern int max_angle;
 
                 
 } // namespace Params

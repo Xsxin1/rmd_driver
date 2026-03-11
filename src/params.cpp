@@ -1,9 +1,10 @@
-// 生成时间: 2026-03-05 22:26:10
+// 生成时间: 2026-03-07 20:31:32
 // params.cpp
 #include "rmd_driver/params.h"
 namespace Params {
     std::vector<ParamInfo<int>> int_params = {
 { "controller.max_speed",  max_speed,5},
+{ "controller.max_angle",  max_angle,30},
 };
 
     std::vector<ParamInfo<double>> double_params = {
@@ -55,5 +56,6 @@ double yaw_current_p= 0.8;
 double yaw_current_i= 0.05;
 double pitch_current_p= 0.8;
 double pitch_current_i= 0.05;
+int max_angle= 30;
 
 } // namespace Params

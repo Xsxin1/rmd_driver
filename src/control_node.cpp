@@ -150,11 +150,13 @@ void ControlNode::controlCallback(
     int32_t pitch_i32 =
         static_cast<int32_t>(msg->pitch * 100);  // 转换为0.01度单位
     if (enable_) {
-        if (yaw_i32 > 1000 || yaw_i32 < -1000) {
+        if (yaw_i32 > 100 * Params::max_angle ||
+            yaw_i32 < -100 * Params::max_angle) {
             RCLCPP_ERROR(this->get_logger(), "Target yaw angle out of range");
             return;
         }
-        if (pitch_i32 > 1000 || pitch_i32 < -1000) {
+        if (pitch_i32 > 100 * Params::max_angle ||
+            pitch_i32 < -100 * Params::max_angle) {
             RCLCPP_ERROR(this->get_logger(), "Target pitch angle out of range");
             return;
         }

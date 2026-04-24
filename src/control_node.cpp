@@ -2,9 +2,7 @@
 
 #include "rmd_driver/params.h"
 
-// todo:修改角度回调为2维
-// todo:添加yaml参数
-// todo:添加动态调PID
+#include <sstream>
 
 namespace rmd_driver
 {
@@ -142,6 +140,11 @@ ControlNode::ControlNode(const rclcpp::NodeOptions &options) :
   motor_infos_pub_ =
       this->create_publisher<auto_aim_interfaces::msg::MotorInfos>(
           "tracker/motor_info", 10);
+
+  set_zero_point_srv_ = this->create_service<std_srvs::srv::Trigger>(
+      "controller/set_zero_point",
+      std::bind(&ControlNode::setZeroPointServiceCallback, this,
+                std::placeholders::_1, std::placeholders::_2));
 
   enable_ = true;
 }
@@ -291,6 +294,41 @@ void ControlNode::anglePoolingCallback()
   //     this->get_logger(), *this->get_clock(), 1000,
   //     "Yaw Angle: %.2f, Pitch Angle: %.2f, Callback Time: %.3f ms",
   //     yaw_angle, pitch_angle, elapsed.count());
+}
+
+void ControlNode::setZeroPointServiceCallback(
+    const std::shared_ptr<std_srvs::srv::Trigger::Request> request,
+    std::shared_ptr<std_srvs::srv::Trigger::Response> response)
+{
+  (void)request;
+
+  const bool yaw_ok = motor_yaw_->setCurrentAsEncoderZero();
+  const bool pitch_ok = motor_pitch_->setCurrentAsEncoderZero();
+  response->success = yaw_ok && pitch_ok;
+
+  std::ostringstream oss;
+  if (response->success)
+  {
+    oss << "Set current position as zero point for yaw and pitch succeeded";
+    RCLCPP_INFO(this->get_logger(), "%s", oss.str().c_str());
+    motor_yaw_->resetSystem();
+    motor_pitch_->resetSystem();
+  }
+  else
+  {
+    oss << "Set zero point failed:";
+    if (!yaw_ok)
+    {
+      oss << " yaw";
+    }
+    if (!pitch_ok)
+    {
+      oss << " pitch";
+    }
+    RCLCPP_ERROR(this->get_logger(), "%s", oss.str().c_str());
+  }
+
+  response->message = oss.str();
 }
 
 void ControlNode::paramsEventCB(

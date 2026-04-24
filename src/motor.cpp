@@ -655,6 +655,15 @@ bool Motor::setCurrentAsEncoderZero()
   return true;
 }
 
+void Motor::resetSystem()
+{
+  uint8_t data[8] = {0};
+  data[0] = static_cast<uint8_t>(Command::SYSTEM_RESET); // 0x76
+  sendCommand(Command::SYSTEM_RESET, data, 8);
+
+  std::cout << "Motor " << (int)motor_id_ << ": System reset" << std::endl;
+}
+
 bool Motor::setActiveReplyAngle(bool enable, uint16_t cycle_10ms = 1)
 {
   uint8_t data[8] = {0};

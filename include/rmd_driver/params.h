@@ -1,4 +1,4 @@
-// 生成时间: 2026-03-07 20:31:32
+// 生成时间: 2026-04-08 12:48:44
 // params.h
 #ifndef PARAMS_H
 #define PARAMS_H
@@ -42,6 +42,7 @@ extern double yaw_current_i;
 extern double pitch_current_p;
 extern double pitch_current_i;
 extern int max_angle;
+extern bool use_lidar;
 
                 
 } // namespace Params

@@ -8,6 +8,8 @@ fomat of csv:
 namespace,type,name,default_value
 """
 
+namespace='Params'
+
 params = []
 types_pairs = {'int':'int','double':'double','std::string':'string','bool':'bool','std::vector<int>':'int_vec','std::vector<double>':'double_vec','std::vector<std::string>':'string_vec','std::vector<bool>':'bool_vec'}
 def read_params(config_file):
@@ -40,7 +42,7 @@ def generate_header(output_dir):
 #include <map>
 #include <any>
 
-namespace Params {{
+namespace {namespace} {{
 
 template<typename T>
 struct ParamInfo {{
@@ -59,7 +61,7 @@ struct ParamInfo {{
 
         f.write(f"""
                 
-}} // namespace Params
+}} // namespace {namespace}
 #endif // PARAMS_H
 """)
 
@@ -100,3 +102,145 @@ if __name__ == '__main__':
     generate_header(f'{pkg_path}/include/{pkg_name}')
     generate_source(f'{pkg_path}/src',pkg_name)
                 
+
+                # 配套ROS2的参数声明和事件回调函数示例代码
+'''
+    void ::declareParams()
+    {
+        for (auto &param : Params::int_params)
+        {
+            this->declare_parameter(param.name, param.default_value);
+            param.storage_ref = this->get_parameter(param.name).get_value<int>();
+            RCLCPP_INFO(this->get_logger(),
+                        "Declared parameter %s with param value %d",
+                        param.name.c_str(), param.storage_ref);
+        }
+        for (auto &param : Params::double_params)
+        {
+            this->declare_parameter(param.name, param.default_value);
+            param.storage_ref = this->get_parameter(param.name).get_value<double>();
+            RCLCPP_INFO(this->get_logger(),
+                        "Declared parameter %s with param value %f",
+                        param.name.c_str(), param.storage_ref);
+        }
+        for (auto &param : Params::bool_params)
+        {
+            this->declare_parameter(param.name, param.default_value);
+            param.storage_ref = this->get_parameter(param.name).get_value<bool>();
+            RCLCPP_INFO(this->get_logger(),
+                        "Declared parameter %s with param value %s",
+                        param.name.c_str(), param.storage_ref ? "true" : "false");
+        }
+        for (auto &param : Params::string_params)
+        {
+            this->declare_parameter(param.name, param.default_value);
+            param.storage_ref =
+                this->get_parameter(param.name).get_value<std::string>();
+            RCLCPP_INFO(this->get_logger(),
+                        "Declared parameter %s with param value %s",
+                        param.name.c_str(), param.storage_ref.c_str());
+        }
+        for (auto &param : Params::double_vec_params)
+        {
+            this->declare_parameter(param.name, param.default_value);
+            param.storage_ref =
+                this->get_parameter(param.name).get_value<std::vector<double>>();
+        }
+        for (auto &param : Params::string_vec_params)
+        {
+            this->declare_parameter(param.name, param.default_value);
+            param.storage_ref = this->get_parameter(param.name)
+                                    .get_value<std::vector<std::string>>();
+        }
+        for (auto &param : Params::bool_vec_params)
+        {
+            this->declare_parameter(param.name, param.default_value);
+            param.storage_ref =
+                this->get_parameter(param.name).get_value<std::vector<bool>>();
+        }
+    }
+
+    void ::paramsEventCB(
+        const rcl_interfaces::msg::ParameterEvent &event)
+    {
+        for (const auto &changed_param : event.changed_parameters)
+        {
+            auto int_it =
+                std::find_if(Params::int_params.begin(), Params::int_params.end(),
+                             [&changed_param](const auto &param)
+                             {
+                                 return param.name == changed_param.name;
+                             });
+            if (int_it != Params::int_params.end())
+            {
+                int_it->storage_ref = changed_param.value.integer_value;
+            }
+            auto double_it = std::find_if(
+                Params::double_params.begin(), Params::double_params.end(),
+                [&changed_param](const auto &param)
+                {
+                    return param.name == changed_param.name;
+                });
+            if (double_it != Params::double_params.end())
+            {
+                double_it->storage_ref = changed_param.value.double_value;
+                RCLCPP_INFO(this->get_logger(), "Parameter %s changed to %f",
+                            changed_param.name.c_str(),
+                            changed_param.value.double_value);
+            }
+            auto bool_it =
+                std::find_if(Params::bool_params.begin(), Params::bool_params.end(),
+                             [&changed_param](const auto &param)
+                             {
+                                 return param.name == changed_param.name;
+                             });
+            if (bool_it != Params::bool_params.end())
+            {
+                bool_it->storage_ref = changed_param.value.bool_value;
+            }
+            auto string_it = std::find_if(
+                Params::string_params.begin(), Params::string_params.end(),
+                [&changed_param](const auto &param)
+                {
+                    return param.name == changed_param.name;
+                });
+            if (string_it != Params::string_params.end())
+            {
+                string_it->storage_ref = changed_param.value.string_value;
+            }
+            auto double_vec_it = std::find_if(
+                Params::double_vec_params.begin(), Params::double_vec_params.end(),
+                [&changed_param](const auto &param)
+                {
+                    return param.name == changed_param.name;
+                });
+            if (double_vec_it != Params::double_vec_params.end())
+            {
+                auto param = this->get_parameter(changed_param.name);
+                double_vec_it->storage_ref = param.as_double_array();
+            }
+            auto string_vec_it = std::find_if(
+                Params::string_vec_params.begin(), Params::string_vec_params.end(),
+                [&changed_param](const auto &param)
+                {
+                    return param.name == changed_param.name;
+                });
+            if (string_vec_it != Params::string_vec_params.end())
+            {
+                auto param = this->get_parameter(changed_param.name);
+                string_vec_it->storage_ref = param.as_string_array();
+            }
+            auto bool_vec_it = std::find_if(
+                Params::bool_vec_params.begin(), Params::bool_vec_params.end(),
+                [&changed_param](const auto &param)
+                {
+                    return param.name == changed_param.name;
+                });
+            if (bool_vec_it != Params::bool_vec_params.end())
+            {
+                auto param = this->get_parameter(changed_param.name);
+                bool_vec_it->storage_ref = param.as_bool_array();
+            }
+        }
+    }
+'''

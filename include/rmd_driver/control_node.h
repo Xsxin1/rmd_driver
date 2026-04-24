@@ -1,9 +1,12 @@
 #pragma once
 
 #include <tf2/LinearMath/Quaternion.h>
+#include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_broadcaster.h>
+#include <tf2_ros/transform_listener.h>
 
 #include <chrono>
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <iostream>
 #include <rclcpp/rclcpp.hpp>
@@ -39,6 +42,8 @@ class ControlNode : public rclcpp::Node {
     MotorStatus status_pitch_;
 
     bool enable_;
+    double lidar_pitch_angle;
+    double lidar_yaw_angle;
 
     rclcpp::TimerBase::SharedPtr angle_pooling_timer_;
     std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
@@ -46,9 +51,15 @@ class ControlNode : public rclcpp::Node {
     rclcpp::Subscription<auto_aim_interfaces::msg::Control>::SharedPtr
         target_sub_;
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr enable_sub_;
+    rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
+        lidar_pose_sub_;
+    void lidarCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg);
 
     rclcpp::Publisher<auto_aim_interfaces::msg::MotorInfos>::SharedPtr
         motor_infos_pub_;
+
+    std::shared_ptr<tf2_ros::Buffer> tf2_buffer_;
+    std::shared_ptr<tf2_ros::TransformListener> tf2_listener_;
 
     // 参数
     std::shared_ptr<rclcpp::ParameterEventHandler> param_sub_;

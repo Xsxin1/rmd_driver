@@ -1,4 +1,4 @@
-// 生成时间: 2026-03-07 20:31:32
+// 生成时间: 2026-04-08 12:48:44
 // params.cpp
 #include "rmd_driver/params.h"
 namespace Params {
@@ -28,6 +28,7 @@ namespace Params {
 };
 
     std::vector<ParamInfo<bool>> bool_params = {
+{ "conroller.use_lidar",  use_lidar,false},
 };
 
     std::vector<ParamInfo<std::vector<int>>> int_vec_params = {
@@ -57,5 +58,6 @@ double yaw_current_i= 0.05;
 double pitch_current_p= 0.8;
 double pitch_current_i= 0.05;
 int max_angle= 30;
+bool use_lidar= false;
 
 } // namespace Params

@@ -32,6 +32,6 @@ def generate_launch_description():
 
 
     return LaunchDescription([
-        # PushRosNamespace('radar'),
+        # PushRosNamespace('gimbal'),
         motor_node,
     ])
